@@ -1,7 +1,7 @@
 .PHONY: test lint format smoke
 
 test:
-	nvim --headless --noplugin -u tests/minimal_init.lua -c "PlenaryBustedDirectory tests/"
+	nvim --headless --noplugin -u tests/minimal_init.lua -c "PlenaryBustedDirectory tests/ {minimal_init='tests/minimal_init.lua',sequential=true}"
 
 lint:
 	luacheck lua tests
