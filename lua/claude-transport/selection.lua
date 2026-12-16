@@ -253,51 +253,44 @@ function M.get_visual_selection()
 		return nil
 	end
 
-	local text, lsp_start_char, lsp_end_char
+	-- getregion() returns whole characters, including combining marks and wide
+	-- characters cut by a block; slicing by byte column would split them.
+	local region = vim.fn.getregion(anchor, vim.fn.getpos("."), { type = vmode })
+	local text = table.concat(region, "\n")
+	local end_lnum = e.lnum
+	local lsp_start_char, lsp_end_char
 
 	if vmode == "V" then
-		text = table.concat(lines, "\n")
 		lsp_start_char = 0
 		lsp_end_char = utf16_col(lines[#lines], #lines[#lines])
 	elseif vmode == "\22" then
-		-- Visual block: extract the rectangular column range from every line.
+		-- LSP ranges cannot express a block; report its corner columns.
 		local c1 = math.min(s.col, e.col)
 		local c2 = math.max(s.col, e.col)
-		local parts = {}
-		for i = 1, #lines do
-			parts[i] = string.sub(lines[i], c1, c2)
-		end
-		text = table.concat(parts, "\n")
 		lsp_start_char = utf16_col(lines[1], c1 - 1)
 		lsp_end_char = utf16_col(lines[#lines], c2)
 	elseif vmode == "v" then
-		if s.lnum == e.lnum then
-			text = lines[1] and string.sub(lines[1], s.col, e.col)
-		else
-			local parts = { string.sub(lines[1], s.col) }
-			for i = 2, #lines - 1 do
-				parts[#parts + 1] = lines[i]
-			end
-			parts[#parts + 1] = string.sub(lines[#lines], 1, e.col)
-			text = table.concat(parts, "\n")
-		end
-		if not text then
+		if #region == 0 then
 			return nil
 		end
+		-- Derive the end from the region so it always matches the text, also
+		-- with 'selection' set to "exclusive".
+		local end_byte = #region[#region] + (#region == 1 and s.col - 1 or 0)
+		end_lnum = s.lnum + #region - 1
 		lsp_start_char = utf16_col(lines[1], s.col - 1)
-		lsp_end_char = utf16_col(lines[#lines], e.col)
+		lsp_end_char = utf16_col(lines[#region], end_byte)
 	else
 		return nil
 	end
 
 	return {
-		text = text or "",
+		text = text,
 		filePath = file_path,
 		fileUrl = file_url(file_path),
 		selection = {
 			start = { line = s.lnum - 1, character = lsp_start_char },
-			["end"] = { line = e.lnum - 1, character = lsp_end_char },
-			isEmpty = (not text or #text == 0),
+			["end"] = { line = end_lnum - 1, character = lsp_end_char },
+			isEmpty = #text == 0,
 		},
 	}
 end

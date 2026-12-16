@@ -42,6 +42,76 @@ describe("selection", function()
 			assert.equals(0, sel.selection.start.character)
 			assert.equals(3, sel.selection["end"].character)
 		end)
+
+		local function select_keys(lines, cursor, keys)
+			scratch_buffer(lines)
+			vim.api.nvim_win_set_cursor(0, cursor)
+			vim.cmd("normal! " .. keys)
+			local sel = selection.get_visual_selection()
+			assert.is_table(sel)
+			assert.is_true(require("claude-transport.server.utils").is_valid_utf8(sel.text))
+			return sel
+		end
+
+		it("includes the whole last character when it is multibyte", function()
+			local sel = select_keys({ "un café noir" }, { 1, 0 }, "v6l")
+			assert.equals("un café", sel.text)
+			assert.equals(0, sel.selection.start.character)
+			assert.equals(7, sel.selection["end"].character)
+		end)
+
+		it("includes a multibyte character when selecting backwards from it", function()
+			local sel = select_keys({ "un café noir" }, { 1, 6 }, "v3h")
+			assert.equals("café", sel.text)
+			assert.equals(3, sel.selection.start.character)
+			assert.equals(7, sel.selection["end"].character)
+		end)
+
+		it("counts a trailing emoji as two UTF-16 units", function()
+			local sel = select_keys({ "ab😀cd" }, { 1, 0 }, "v2l")
+			assert.equals("ab😀", sel.text)
+			assert.equals(4, sel.selection["end"].character)
+		end)
+
+		it("keeps combining marks with the last character", function()
+			local sel = select_keys({ "e\204\129x" }, { 1, 0 }, "v")
+			assert.equals("e\204\129", sel.text)
+			assert.equals(2, sel.selection["end"].character)
+		end)
+
+		it("ends a multi-line selection on a whole character", function()
+			local sel = select_keys({ "één", "twéé" }, { 1, 0 }, "vj2l")
+			assert.equals("één\ntwé", sel.text)
+			assert.equals(1, sel.selection["end"].line)
+			assert.equals(3, sel.selection["end"].character)
+		end)
+
+		it("keeps whole characters in visual block mode", function()
+			local sel = select_keys({ "aéb", "éab", "abé" }, { 1, 0 }, "\22jjl")
+			assert.equals("aé\néa\nab", sel.text)
+		end)
+
+		it("handles empty lines and selections past the end of the line", function()
+			assert.equals("", select_keys({ "" }, { 1, 0 }, "v").text)
+			assert.equals("é", select_keys({ "é", "b" }, { 1, 0 }, "v$").text)
+			assert.equals("a\n", select_keys({ "a", "", "b" }, { 1, 0 }, "vj").text)
+		end)
+
+		it("leaves out the last character when 'selection' is exclusive", function()
+			vim.o.selection = "exclusive"
+			local ok, sel = pcall(select_keys, { "aébc" }, { 1, 0 }, "v2l")
+			vim.o.selection = "inclusive"
+			assert.is_true(ok, sel)
+			assert.equals("aé", sel.text)
+			assert.equals(2, sel.selection["end"].character)
+		end)
+
+		it("extracts whole lines in linewise mode", function()
+			local sel = select_keys({ "é one", "twö", "three" }, { 1, 1 }, "Vj")
+			assert.equals("é one\ntwö", sel.text)
+			assert.equals(0, sel.selection.start.character)
+			assert.equals(3, sel.selection["end"].character)
+		end)
 	end)
 
 	describe("get_cursor_position", function()
