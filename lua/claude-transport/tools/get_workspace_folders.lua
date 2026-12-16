@@ -1,5 +1,7 @@
 --- Tool implementation for getting workspace folders.
 
+local uri_util = require("claude-transport.uri")
+
 local schema = {
 	description = "Get all workspace folders currently open in the IDE",
 	inputSchema = {
@@ -20,7 +22,7 @@ local function handler(params)
 	for _, path in ipairs(paths) do
 		table.insert(folders, {
 			name = vim.fn.fnamemodify(path, ":t"),
-			uri = vim.uri_from_fname(path),
+			uri = uri_util.from_fname(path),
 			path = path,
 		})
 	end

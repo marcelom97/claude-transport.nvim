@@ -1,5 +1,7 @@
 --- Tool implementation for getting the current selection.
 
+local uri_util = require("claude-transport.uri")
+
 local schema = {
 	description = "Get the current text selection in the editor",
 	inputSchema = {
@@ -63,7 +65,7 @@ local function handler(params)
 			success = true,
 			text = "",
 			filePath = buf_name,
-			fileUrl = vim.uri_from_fname(buf_name),
+			fileUrl = uri_util.from_fname(buf_name),
 			selection = {
 				start = { line = 0, character = 0 },
 				["end"] = { line = 0, character = 0 },

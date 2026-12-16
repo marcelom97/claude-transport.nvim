@@ -1,5 +1,7 @@
 --- Tool implementation for getting diagnostics.
 
+local uri_util = require("claude-transport.uri")
+
 -- NOTE: Its important we don't tip off Claude that we're dealing with Neovim LSP diagnostics because it may adjust
 -- line and col numbers by 1 on its own (since it knows nvim LSP diagnostics are 0-indexed). By calling these
 -- "editor diagnostics" and converting to 1-indexed ourselves we (hopefully) avoid incorrect line and column numbers
@@ -47,7 +49,7 @@ local function handler(params)
 		diagnostics = vim.diagnostic.get(nil)
 	else
 		local uri = params.uri
-		local filepath = vim.startswith(uri, "file://") and vim.uri_to_fname(uri) or uri
+		local filepath = vim.startswith(uri, "file://") and uri_util.to_fname(uri) or uri
 
 		-- Get buffer number for the specific file
 		local bufnr = require("claude-transport.tools.util").find_buffer(filepath)

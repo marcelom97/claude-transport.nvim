@@ -1,3 +1,5 @@
+local uri_util = require("claude-transport.uri")
+
 local M = {}
 
 M.state = {
@@ -212,7 +214,7 @@ local function file_url(file_path)
 	if not file_path or file_path == "" then
 		return ""
 	end
-	local ok, uri = pcall(vim.uri_from_fname, file_path)
+	local ok, uri = pcall(uri_util.from_fname, file_path)
 	return ok and uri or ("file://" .. file_path)
 end
 

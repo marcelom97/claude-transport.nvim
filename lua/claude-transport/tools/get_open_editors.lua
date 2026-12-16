@@ -1,5 +1,7 @@
 --- Tool implementation for getting a list of open editors.
 
+local uri_util = require("claude-transport.uri")
+
 local schema = {
 	description = "Get list of currently open files",
 	inputSchema = {
@@ -68,7 +70,7 @@ local function handler(params)
 
 				-- Build tab object with all VS Code fields
 				local tab = {
-					uri = vim.uri_from_fname(file_path),
+					uri = uri_util.from_fname(file_path),
 					isActive = bufnr == current_buf,
 					isPinned = false, -- Neovim doesn't have pinned tabs
 					isPreview = false, -- Neovim doesn't have preview tabs
