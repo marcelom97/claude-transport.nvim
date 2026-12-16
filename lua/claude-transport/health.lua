@@ -16,13 +16,6 @@ function M.check()
 		err("Neovim 0.10+ is required")
 	end
 
-	local utils_ok, utils = pcall(require, "claude-transport.server.utils")
-	if utils_ok and pcall(utils.sha1_binary, "test") then
-		ok("OpenSSL libcrypto available (FFI SHA-1 for the WebSocket handshake)")
-	else
-		err("OpenSSL libcrypto not loadable via FFI; the WebSocket handshake will fail")
-	end
-
 	local lockfile = require("claude-transport.lockfile")
 	local dir = lockfile.lock_dir
 	if vim.fn.isdirectory(dir) == 0 then

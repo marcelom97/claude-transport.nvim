@@ -1,34 +1,57 @@
 local M = {}
 
 local bit = require("bit")
-local ffi = require("ffi")
+local band, bor, bxor, bnot = bit.band, bit.bor, bit.bxor, bit.bnot
+local rol, tobit = bit.rol, bit.tobit
 
-ffi.cdef([[
-unsigned char *SHA1(const unsigned char *d, size_t n, unsigned char *md);
-]])
-
-local crypto_lib
-local function get_crypto()
-	if crypto_lib ~= nil then
-		return crypto_lib
-	end
-	local ok, lib = pcall(ffi.load, "crypto")
-	if ok then
-		crypto_lib = lib
-		return lib
-	end
-	crypto_lib = false
-	return false
-end
-
+---SHA-1 (RFC 3174) of a string, as 20 raw bytes. Only for the WebSocket accept
+---key, where RFC 6455 mandates it; do not use it where collisions matter.
+---Pure Lua on purpose: loading libcrypto over FFI aborts Neovim on macOS when
+---the name resolves to Apple's copy, and can pick up a library from the cwd.
+---@param input string
+---@return string digest
 function M.sha1_binary(input)
-	local crypto = get_crypto()
-	if not crypto then
-		error("OpenSSL crypto library (libcrypto) not found")
+	local h0, h1, h2, h3, h4 = 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0
+	local message = input .. "\128" .. string.rep("\0", (55 - #input) % 64) .. M.uint64_to_bytes(#input * 8)
+
+	local w = {}
+	for block = 1, #message, 64 do
+		for i = 0, 15 do
+			local b1, b2, b3, b4 = message:byte(block + i * 4, block + i * 4 + 3)
+			w[i] = tobit(b1 * 0x1000000 + b2 * 0x10000 + b3 * 0x100 + b4)
+		end
+		for i = 16, 79 do
+			w[i] = rol(bxor(w[i - 3], w[i - 8], w[i - 14], w[i - 16]), 1)
+		end
+
+		local a, b, c, d, e = h0, h1, h2, h3, h4
+		for i = 0, 79 do
+			local f, k
+			if i < 20 then
+				f, k = bor(band(b, c), band(bnot(b), d)), 0x5A827999
+			elseif i < 40 then
+				f, k = bxor(b, c, d), 0x6ED9EBA1
+			elseif i < 60 then
+				f, k = bor(band(b, c), band(b, d), band(c, d)), 0x8F1BBCDC
+			else
+				f, k = bxor(b, c, d), 0xCA62C1D6
+			end
+			a, b, c, d, e = tobit(rol(a, 5) + f + e + k + w[i]), a, rol(b, 30), c, d
+		end
+
+		h0, h1, h2, h3, h4 = tobit(h0 + a), tobit(h1 + b), tobit(h2 + c), tobit(h3 + d), tobit(h4 + e)
 	end
-	local digest = ffi.new("unsigned char[20]")
-	crypto.SHA1(input, #input, digest)
-	return ffi.string(digest, 20)
+
+	local digest = {}
+	for i, word in ipairs({ h0, h1, h2, h3, h4 }) do
+		digest[i] = string.char(
+			band(bit.rshift(word, 24), 255),
+			band(bit.rshift(word, 16), 255),
+			band(bit.rshift(word, 8), 255),
+			band(word, 255)
+		)
+	end
+	return table.concat(digest)
 end
 
 local b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

@@ -17,9 +17,61 @@ describe("server utils", function()
 	end)
 
 	describe("sha1_binary", function()
-		it("produces 20-byte digest", function()
-			local digest = utils.sha1_binary("test")
-			assert.equals(20, #digest)
+		local function sha1_hex(input)
+			return (utils.sha1_binary(input):gsub(".", function(c)
+				return string.format("%02x", c:byte())
+			end))
+		end
+
+		it("matches the published test vectors", function()
+			assert.equals("a9993e364706816aba3e25717850c26c9cd0d89d", sha1_hex("abc"))
+			assert.equals(
+				"84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+				sha1_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+			)
+		end)
+
+		it("pads correctly around block boundaries", function()
+			local expected = {
+				[0] = "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+				[55] = "c1c8bbdc22796e28c0e15163d20899b65621d65a",
+				[56] = "c2db330f6083854c99d4b5bfb6e8f29f201be699",
+				[63] = "03f09f5b158a7a8cdad920bddc29b81c18a551f5",
+				[64] = "0098ba824b5c16427bd7a1122a5a442a25ec644d",
+				[65] = "11655326c708d70319be2610e8a57d9a5b959d3b",
+				[119] = "ee971065aaa017e0632a8ca6c77bb3bf8b1dfc56",
+				[120] = "f34c1488385346a55709ba056ddd08280dd4c6d6",
+				[1000] = "291e9a6c66994949b57ba5e650361e98fc36b1ba",
+			}
+			for len, digest in pairs(expected) do
+				assert.equals(digest, sha1_hex(string.rep("a", len)), "length " .. len)
+			end
+		end)
+
+		it("hashes arbitrary bytes", function()
+			local bytes = {}
+			for i = 0, 255 do
+				bytes[#bytes + 1] = string.char(i)
+			end
+			assert.equals("4916d6bdb7f78e6803698cab32d1586ea457dfc8", sha1_hex(table.concat(bytes)))
+		end)
+
+		it("does not load a native library", function()
+			local ffi = require("ffi")
+			local original_load = ffi.load
+			local loaded = {}
+			ffi.load = function(name, ...)
+				loaded[#loaded + 1] = name
+				return original_load(name, ...)
+			end
+			package.loaded["claude-transport.server.utils"] = nil
+			local ok, err = pcall(function()
+				require("claude-transport.server.utils").sha1_binary("test")
+			end)
+			ffi.load = original_load
+			package.loaded["claude-transport.server.utils"] = utils
+			assert.is_true(ok, err)
+			assert.same({}, loaded)
 		end)
 	end)
 

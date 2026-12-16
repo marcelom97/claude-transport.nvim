@@ -8,7 +8,6 @@ Headless WebSocket transport layer for [Claude Code CLI](https://docs.anthropic.
 
 - Neovim 0.10.0+
 - LuaJIT (ships with Neovim)
-- OpenSSL (`libcrypto`) — used via FFI for WebSocket handshake (SHA-1)
 
 ## Install
 
@@ -44,8 +43,8 @@ require("claude-transport").setup({
 | `:ClaudeTransportStatus` | Show server status (port, connection count) |
 | `:[range]ClaudeTransportSend` | Send the current line/selection to Claude as an `@`-mention |
 
-Run `:checkhealth claude-transport` to verify your setup (Neovim version, OpenSSL
-FFI, lock file directory, server status).
+Run `:checkhealth claude-transport` to verify your setup (Neovim version,
+lock file directory, server status).
 
 ## Built-in MCP Tools
 
