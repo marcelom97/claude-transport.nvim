@@ -117,4 +117,8 @@ make smoke   # start and stop a real server headlessly
 
 ## License
 
-MIT License
+MIT License. See [LICENSE](LICENSE).
+
+Portions of this plugin are derived from
+[coder/claudecode.nvim](https://github.com/coder/claudecode.nvim),
+Copyright (c) 2025 Coder Technologies Inc., also under the MIT License.
