@@ -174,27 +174,6 @@ function M.remove(port)
 	return true
 end
 
----Update the lock file for the given port
----@param port number The port number of the WebSocket server
----@return boolean success Whether the operation was successful
----@return string result_or_error The lock file path if successful, or error message if failed
----@return string? auth_token The authentication token if successful
-function M.update(port)
-	if not port or type(port) ~= "number" then
-		return false, "Invalid port number"
-	end
-
-	local exists = vim.fn.filereadable(M.lock_dir .. "/" .. port .. ".lock") == 1
-	if exists then
-		local remove_ok, remove_err = M.remove(port)
-		if not remove_ok then
-			return false, "Failed to update lock file: " .. remove_err
-		end
-	end
-
-	return M.create(port)
-end
-
 ---Read the authentication token from a lock file
 ---@param port number The port number of the WebSocket server
 ---@return boolean success Whether the operation was successful

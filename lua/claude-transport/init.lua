@@ -112,8 +112,23 @@ function M.start()
 		return false, lock_result
 	end
 
+	local group = vim.api.nvim_create_augroup("ClaudeTransport", { clear = true })
+	-- Claude Code picks an editor by comparing its directory with the lock file's
+	-- workspace folders. Window-local and 'autochdir' changes are ignored, or the
+	-- workspace would follow every buffer switch.
+	vim.api.nvim_create_autocmd("DirChanged", {
+		group = group,
+		pattern = { "global", "tabpage" },
+		callback = function()
+			-- Same token as the running server; create() replaces the file atomically.
+			local ok, err = lockfile.create(M.state.port, M.state.auth_token)
+			if not ok then
+				logger.warn("init", "Failed to update lock file: " .. tostring(err))
+			end
+		end,
+	})
 	vim.api.nvim_create_autocmd("VimLeavePre", {
-		group = vim.api.nvim_create_augroup("ClaudeTransportShutdown", { clear = true }),
+		group = group,
 		callback = function()
 			if M.state.server then
 				M.stop()
@@ -136,7 +151,7 @@ function M.stop()
 	local selection = require("claude-transport.selection")
 	selection.disable()
 
-	pcall(vim.api.nvim_del_augroup_by_name, "ClaudeTransportShutdown")
+	pcall(vim.api.nvim_del_augroup_by_name, "ClaudeTransport")
 
 	local lockfile = require("claude-transport.lockfile")
 	lockfile.remove(M.state.port)
