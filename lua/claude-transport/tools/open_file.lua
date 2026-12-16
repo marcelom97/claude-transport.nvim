@@ -116,6 +116,16 @@ local function mark_col(line_text, col)
 	return col - 1
 end
 
+---Window in the current tabpage showing the `:pedit` preview.
+---@return integer? win_id
+local function find_preview_window()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if vim.wo[win].previewwindow then
+			return win
+		end
+	end
+end
+
 --- Handles the openFile tool invocation.
 --- Opens a file in the editor with optional selection.
 ---@param params table The input parameters for the tool
@@ -138,10 +148,13 @@ local function handler(params)
 	local preview = params.preview or false
 	local make_frontmost = params.makeFrontmost ~= false -- default true
 	local select_to_end_of_line = params.selectToEndOfLine or false
+	-- An empty string matches everywhere; treat it as not provided.
+	local start_text = params.startText ~= "" and params.startText or nil
+	local end_text = params.endText ~= "" and params.endText or nil
 
 	local message = "Opened file: " .. file_path
 
-	-- Find the main editor window
+	local user_win = vim.api.nvim_get_current_win()
 	local target_win = find_main_editor_window()
 
 	if target_win then
@@ -153,10 +166,6 @@ local function handler(params)
 				vim.cmd("edit " .. vim.fn.fnameescape(file_path))
 			end
 		end)
-		-- Focus the window after opening if makeFrontmost is true
-		if make_frontmost then
-			vim.api.nvim_set_current_win(target_win)
-		end
 	else
 		-- Fallback: Create a new window if no suitable window found
 		-- Try to move to a better position
@@ -176,33 +185,49 @@ local function handler(params)
 		else
 			vim.cmd("edit " .. vim.fn.fnameescape(file_path))
 		end
+		target_win = vim.api.nvim_get_current_win()
+	end
+
+	-- Everything below works on the window showing the file, which is not the
+	-- current one when makeFrontmost is false.
+	local file_win = preview and find_preview_window() or target_win
+	local file_buf = vim.api.nvim_win_get_buf(file_win)
+	vim.api.nvim_set_current_win(make_frontmost and file_win or user_win)
+
+	-- Select from (1-based line, 0-based column) to the same, inclusive. Visual
+	-- mode always belongs to the focused window, so a background file only gets
+	-- its cursor and '< '> marks set; `gv` there selects the range.
+	local function select_range(start_line, start_col, end_line, end_col)
+		vim.api.nvim_buf_set_mark(file_buf, "<", start_line, start_col, {})
+		vim.api.nvim_buf_set_mark(file_buf, ">", end_line, end_col, {})
+		vim.api.nvim_win_set_cursor(file_win, { start_line, start_col })
+		if make_frontmost then
+			vim.cmd("normal! gv")
+		end
 	end
 
 	-- Handle text selection by line numbers
 	if params.startLine or params.endLine then
-		local line_count = vim.api.nvim_buf_line_count(0)
+		local line_count = vim.api.nvim_buf_line_count(file_buf)
 		local start_line = math.max(1, math.min(params.startLine or 1, line_count))
 		local end_line = math.max(start_line, math.min(params.endLine or start_line, line_count))
 
 		-- Marks are (1,0)-indexed: 1-based line, 0-based column
-		local end_line_text = vim.api.nvim_buf_get_lines(0, end_line - 1, end_line, false)[1] or ""
-		vim.api.nvim_buf_set_mark(0, "<", start_line, 0, {})
-		vim.api.nvim_buf_set_mark(0, ">", end_line, mark_col(end_line_text, #end_line_text), {})
-		vim.cmd("normal! gv")
+		local end_line_text = vim.api.nvim_buf_get_lines(file_buf, end_line - 1, end_line, false)[1] or ""
+		select_range(start_line, 0, end_line, mark_col(end_line_text, #end_line_text))
 
 		message = "Opened file and selected lines " .. start_line .. " to " .. end_line
 	end
 
 	-- Handle text pattern selection
-	if params.startText then
-		local buf = vim.api.nvim_get_current_buf()
-		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	if start_text then
+		local lines = vim.api.nvim_buf_get_lines(file_buf, 0, -1, false)
 		local start_line_idx, start_col_idx
 		local end_line_idx, end_col_idx
 
 		-- Find start text
 		for line_idx, line in ipairs(lines) do
-			local col_idx = string.find(line, params.startText, 1, true) -- plain text search
+			local col_idx = string.find(line, start_text, 1, true) -- plain text search
 			if col_idx then
 				start_line_idx = line_idx - 1 -- Convert to 0-based
 				start_col_idx = col_idx - 1 -- Convert to 0-based
@@ -212,7 +237,7 @@ local function handler(params)
 
 		if start_line_idx then
 			-- Find end text if provided
-			if params.endText then
+			if end_text then
 				-- lines is 1-based, start_line_idx is 0-based, so this loop begins
 				-- on the start line itself; search after the startText match there.
 				for line_idx = start_line_idx + 1, #lines do
@@ -220,12 +245,12 @@ local function handler(params)
 					if line then
 						local init = 1
 						if line_idx == start_line_idx + 1 then
-							init = start_col_idx + string.len(params.startText) + 1
+							init = start_col_idx + string.len(start_text) + 1
 						end
-						local col_idx = string.find(line, params.endText, init, true)
+						local col_idx = string.find(line, end_text, init, true)
 						if col_idx then
 							end_line_idx = line_idx
-							end_col_idx = col_idx + string.len(params.endText) - 1
+							end_col_idx = col_idx + string.len(end_text) - 1
 							if select_to_end_of_line then
 								end_col_idx = string.len(line)
 							end
@@ -235,38 +260,43 @@ local function handler(params)
 				end
 
 				if end_line_idx then
-					message = 'Opened file and selected text from "'
-						.. params.startText
-						.. '" to "'
-						.. params.endText
-						.. '"'
+					message = 'Opened file and selected text from "' .. start_text .. '" to "' .. end_text .. '"'
 				else
 					-- End text not found, select only start text
 					end_line_idx = start_line_idx + 1
-					end_col_idx = start_col_idx + string.len(params.startText)
+					end_col_idx = start_col_idx + string.len(start_text)
 					message = 'Opened file and positioned at "'
-						.. params.startText
+						.. start_text
 						.. '" (end text "'
-						.. params.endText
+						.. end_text
 						.. '" not found)'
 				end
 			else
 				-- Only start text provided
 				end_line_idx = start_line_idx + 1
-				end_col_idx = start_col_idx + string.len(params.startText)
-				message = 'Opened file and selected text "' .. params.startText .. '"'
+				end_col_idx = start_col_idx + string.len(start_text)
+				message = 'Opened file and selected text "' .. start_text .. '"'
 			end
 
 			-- Apply the selection; marks are (1,0)-indexed. end_line_idx is
 			-- 1-based and end_col_idx is the 1-based byte position of the
 			-- selection's last byte in every branch above.
-			vim.api.nvim_win_set_cursor(0, { start_line_idx + 1, start_col_idx })
-			vim.api.nvim_buf_set_mark(0, "<", start_line_idx + 1, start_col_idx, {})
-			vim.api.nvim_buf_set_mark(0, ">", end_line_idx, mark_col(lines[end_line_idx] or "", end_col_idx), {})
-			vim.cmd("normal! gv")
-			vim.cmd("normal! zz") -- Center the selection in the window
+			select_range(
+				start_line_idx + 1,
+				start_col_idx,
+				end_line_idx,
+				mark_col(lines[end_line_idx] or "", end_col_idx)
+			)
+			-- Center the selection in the window
+			if make_frontmost then
+				vim.cmd("normal! zz")
+			else
+				vim.api.nvim_win_call(file_win, function()
+					vim.cmd("normal! zz")
+				end)
+			end
 		else
-			message = 'Opened file, but text "' .. params.startText .. '" not found'
+			message = 'Opened file, but text "' .. start_text .. '" not found'
 		end
 	end
 
@@ -283,12 +313,11 @@ local function handler(params)
 		}
 	else
 		-- Detailed JSON format when makeFrontmost=false
-		local buf = vim.api.nvim_get_current_buf()
 		local detailed_info = {
 			success = true,
 			filePath = file_path,
-			languageId = vim.api.nvim_get_option_value("filetype", { buf = buf }),
-			lineCount = vim.api.nvim_buf_line_count(buf),
+			languageId = vim.api.nvim_get_option_value("filetype", { buf = file_buf }),
+			lineCount = vim.api.nvim_buf_line_count(file_buf),
 		}
 
 		return {

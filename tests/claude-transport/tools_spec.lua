@@ -121,6 +121,94 @@ describe("tools", function()
 			local line = "héllo wörld…"
 			assert.equals(#line - 3 + 1, e[3])
 		end)
+
+		it("ignores empty startText and endText", function()
+			local full = dir .. "/empty_text.txt"
+			vim.fn.writefile({ "l1", "l2", "l3", "l4" }, full)
+			vim.cmd("edit " .. vim.fn.fnameescape(full))
+			vim.api.nvim_win_set_cursor(0, { 3, 1 })
+
+			open_file.handler({ filePath = full, startText = "", endText = "" })
+			assert.same({ 3, 1 }, vim.api.nvim_win_get_cursor(0))
+			assert.equals("n", vim.api.nvim_get_mode().mode)
+		end)
+
+		describe("with another split focused", function()
+			local full, editor_win, user_win, user_buf
+
+			before_each(function()
+				vim.cmd("silent! only")
+				full = vim.loop.fs_realpath(dir) .. "/target.txt"
+				vim.fn.writefile({ "t1", "t2", "t3 needle", "t4" }, full)
+				-- find_main_editor_window() picks the first window; the user is in the second
+				vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/first.txt"))
+				editor_win = vim.api.nvim_get_current_win()
+				vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(dir .. "/user.txt"))
+				user_win = vim.api.nvim_get_current_win()
+				user_buf = vim.api.nvim_get_current_buf()
+				vim.api.nvim_buf_set_lines(user_buf, 0, -1, false, { "u1", "u2", "u3", "u4", "u5", "u6" })
+				vim.api.nvim_win_set_cursor(user_win, { 5, 1 })
+			end)
+
+			after_each(function()
+				vim.cmd("normal! \27")
+				vim.cmd("silent! pclose!")
+				vim.cmd("silent! only!")
+				vim.cmd("silent! %bwipeout!")
+			end)
+
+			local function assert_user_untouched()
+				assert.equals(user_win, vim.api.nvim_get_current_win())
+				assert.equals(user_buf, vim.api.nvim_get_current_buf())
+				assert.same({ 5, 1 }, vim.api.nvim_win_get_cursor(user_win))
+				assert.same({ 0, 0 }, vim.api.nvim_buf_get_mark(user_buf, "<"))
+				assert.equals("n", vim.api.nvim_get_mode().mode)
+			end
+
+			it("selects lines in the opened file, not the user's window", function()
+				local res = open_file.handler({ filePath = full, startLine = 2, endLine = 3, makeFrontmost = false })
+				assert_user_untouched()
+				local buf = vim.api.nvim_win_get_buf(editor_win)
+				assert.equals(full, vim.api.nvim_buf_get_name(buf))
+				assert.equals(2, vim.api.nvim_buf_get_mark(buf, "<")[1])
+				assert.equals(3, vim.api.nvim_buf_get_mark(buf, ">")[1])
+				assert.equals(2, vim.api.nvim_win_get_cursor(editor_win)[1])
+				assert.equals(4, decode_first(res).lineCount)
+			end)
+
+			it("selects matched text in the opened file, not the user's window", function()
+				open_file.handler({ filePath = full, startText = "needle", makeFrontmost = false })
+				assert_user_untouched()
+				assert.same({ 3, 3 }, vim.api.nvim_win_get_cursor(editor_win))
+			end)
+
+			it("focuses the file and selects there when made frontmost", function()
+				open_file.handler({ filePath = full, startText = "needle" })
+				assert.equals(editor_win, vim.api.nvim_get_current_win())
+				assert.equals("v", vim.api.nvim_get_mode().mode)
+				assert.same({ 5, 1 }, vim.api.nvim_win_get_cursor(user_win))
+			end)
+
+			it("selects in the preview window when previewing", function()
+				open_file.handler({ filePath = full, preview = true, startText = "needle", makeFrontmost = false })
+				assert_user_untouched()
+				local preview_win
+				for _, win in ipairs(vim.api.nvim_list_wins()) do
+					if vim.wo[win].previewwindow then
+						preview_win = win
+					end
+				end
+				assert.equals(full, vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(preview_win)))
+				assert.same({ 3, 3 }, vim.api.nvim_win_get_cursor(preview_win))
+			end)
+
+			it("keeps the user's focus when it has to create a window", function()
+				vim.bo[user_buf].buftype = "nofile"
+				vim.bo[vim.api.nvim_win_get_buf(editor_win)].buftype = "nofile"
+				open_file.handler({ filePath = full, startLine = 2, makeFrontmost = false })
+				assert_user_untouched()
+			end)
+		end)
 	end)
 
 	describe("getLatestSelection", function()
