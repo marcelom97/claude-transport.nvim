@@ -13,6 +13,8 @@ end
 
 M.lock_dir = get_lock_dir()
 
+local IDE_NAME = "Neovim"
+
 local bit = require("bit")
 
 ---Read cryptographically secure random bytes from the OS
@@ -104,7 +106,7 @@ function M.create(port, auth_token)
 	local lock_content = {
 		pid = vim.fn.getpid(),
 		workspaceFolders = workspace_folders,
-		ideName = "Neovim",
+		ideName = IDE_NAME,
 		transport = "ws",
 		authToken = auth_token,
 	}
@@ -258,6 +260,9 @@ function M.is_pid_alive(pid)
 end
 
 ---Remove lock files left behind by Neovim instances that are no longer running.
+---Files that are unreadable, incomplete or from another IDE are left alone: the
+---directory is shared, and their owner may be in the middle of writing them.
+---Our own are published by rename, so they are never seen half-written.
 ---@return string[] removed Paths of the lock files that were removed
 function M.cleanup_stale()
 	local removed = {}
@@ -272,14 +277,11 @@ function M.cleanup_stale()
 			local content = file:read("*all")
 			file:close()
 			local ok, data = pcall(vim.json.decode, content or "")
-			-- Corrupt or pid-less lock files are useless to any client and would
-			-- otherwise accumulate forever; treat them as stale too.
-			local stale
-			if not ok or type(data) ~= "table" or type(data.pid) ~= "number" then
-				stale = true
-			else
-				stale = not M.is_pid_alive(data.pid)
-			end
+			local stale = ok
+				and type(data) == "table"
+				and data.ideName == IDE_NAME
+				and type(data.pid) == "number"
+				and not M.is_pid_alive(data.pid)
 			if stale and pcall(os.remove, path) then
 				removed[#removed + 1] = path
 			end

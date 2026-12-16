@@ -88,31 +88,36 @@ describe("lockfile", function()
 	end)
 
 	describe("cleanup_stale", function()
-		it("removes a lock whose owning process is gone", function()
-			local path = write_lock(tmp, 12345, { pid = 999999, authToken = "token" })
-			lockfile.cleanup_stale()
+		it("removes a Neovim lock whose owning process is gone", function()
+			local path = write_lock(tmp, 12345, { pid = 999999, ideName = "Neovim", authToken = "token" })
+			assert.same({ path }, lockfile.cleanup_stale())
 			assert.equals(0, vim.fn.filereadable(path))
 		end)
 
 		it("keeps a lock whose owning process is alive", function()
-			local path = write_lock(tmp, 23456, { pid = vim.fn.getpid(), authToken = "token" })
+			local path = write_lock(tmp, 23456, { pid = vim.fn.getpid(), ideName = "Neovim", authToken = "token" })
 			lockfile.cleanup_stale()
 			assert.equals(1, vim.fn.filereadable(path))
 		end)
 
-		it("removes a corrupt lock file", function()
-			local path = tmp .. "/34567.lock"
-			local f = assert(io.open(path, "w"))
-			f:write("{not valid json")
-			f:close()
-			lockfile.cleanup_stale()
-			assert.equals(0, vim.fn.filereadable(path))
-		end)
-
-		it("removes a lock file without a pid", function()
-			local path = write_lock(tmp, 45678, { authToken = "token" })
-			lockfile.cleanup_stale()
-			assert.equals(0, vim.fn.filereadable(path))
+		it("never touches lock files it cannot attribute to a dead Neovim", function()
+			-- Another IDE may be halfway through writing its lock file.
+			local partial = tmp .. "/34567.lock"
+			local empty = tmp .. "/34568.lock"
+			vim.fn.writefile({ "{not valid json" }, partial)
+			vim.fn.writefile({}, empty)
+			local paths = {
+				partial,
+				empty,
+				write_lock(tmp, 45678, { ideName = "Visual Studio Code", authToken = "token" }),
+				write_lock(tmp, 45679, { pid = 999999, ideName = "Visual Studio Code", authToken = "token" }),
+				write_lock(tmp, 45680, { pid = 999999, authToken = "token" }),
+				write_lock(tmp, 45681, { ideName = "Neovim", authToken = "token" }),
+			}
+			assert.same({}, lockfile.cleanup_stale())
+			for _, path in ipairs(paths) do
+				assert.equals(1, vim.fn.filereadable(path), path)
+			end
 		end)
 	end)
 end)
