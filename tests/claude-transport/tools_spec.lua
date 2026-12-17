@@ -212,6 +212,26 @@ describe("tools", function()
 	end)
 
 	describe("getLatestSelection", function()
+		it("keeps the last selected text after leaving Visual mode", function()
+			local selection = require("claude-transport.selection")
+			local get_latest = require("claude-transport.tools.get_latest_selection")
+			vim.cmd("enew!")
+			vim.api.nvim_buf_set_lines(0, 0, -1, false, { "hello world" })
+			selection.enable(nil, 10)
+			vim.api.nvim_win_set_cursor(0, { 1, 0 })
+			vim.cmd("normal! v4l")
+			selection.update_selection()
+			vim.cmd("normal! \27")
+			selection.update_selection()
+			vim.wait(100) -- the visual selection is demoted to a cursor position
+			selection.update_selection()
+
+			assert.equals("", selection.get_latest_selection().text)
+			assert.equals("hello", decode_first(get_latest.handler({})).text)
+			selection.disable()
+			assert.is_false(decode_first(get_latest.handler({})).success)
+		end)
+
 		it("returns valid JSON when no selection exists", function()
 			require("claude-transport.selection").state.latest_selection = nil
 			local get_latest = require("claude-transport.tools.get_latest_selection")

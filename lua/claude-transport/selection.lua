@@ -5,6 +5,8 @@ local M = {}
 
 M.state = {
 	latest_selection = nil,
+	-- Last selection that contained text; survives leaving Visual mode.
+	last_text_selection = nil,
 	tracking_enabled = false,
 	debounce_timer = nil,
 	debounce_ms = 100,
@@ -30,6 +32,7 @@ function M.disable()
 	M.state.tracking_enabled = false
 	M._clear_autocommands()
 	M.state.latest_selection = nil
+	M.state.last_text_selection = nil
 	M.server = nil
 	if M.state.debounce_timer then
 		M.state.debounce_timer:stop()
@@ -150,6 +153,9 @@ function M.update_selection()
 
 	if not sel then
 		sel = M.get_cursor_position()
+	end
+	if not sel.selection.isEmpty then
+		M.state.last_text_selection = sel
 	end
 
 	if M.has_selection_changed(sel) then
@@ -313,8 +319,14 @@ function M.has_selection_changed(new)
 		or os["end"].character ~= ns["end"].character
 end
 
+---What is selected now, or the cursor position as an empty selection.
 function M.get_latest_selection()
 	return M.state.latest_selection
+end
+
+---The last selection that contained text, even after leaving Visual mode.
+function M.get_last_text_selection()
+	return M.state.last_text_selection
 end
 
 return M

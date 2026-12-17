@@ -19,7 +19,7 @@ local function handler(params)
 		error({ code = -32000, message = "Internal server error", data = "Failed to load selection module" })
 	end
 
-	local selection = selection_module.get_latest_selection()
+	local selection = selection_module.get_last_text_selection()
 
 	if not selection then
 		-- Return MCP-compliant format with JSON-stringified result
