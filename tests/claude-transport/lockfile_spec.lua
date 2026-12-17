@@ -1,4 +1,5 @@
 local lockfile = require("claude-transport.lockfile")
+local uri_util = require("claude-transport.uri")
 
 local function write_lock(dir, port, data)
 	local path = dir .. "/" .. port .. ".lock"
@@ -70,6 +71,20 @@ describe("lockfile", function()
 			assert.is_true(lockfile.create(45003))
 			local leftovers = vim.fn.glob(tmp .. "/*.tmp", true, true)
 			assert.equals(0, #leftovers)
+		end)
+	end)
+
+	describe("get_workspace_folders", function()
+		it("decodes the folders reported by language servers", function()
+			local folder = tmp .. "/my project (é)"
+			local original = vim.lsp.get_clients
+			vim.lsp.get_clients = function()
+				return { { config = { workspace_folders = { { uri = uri_util.from_fname(folder), name = "x" } } } } }
+			end
+			local ok, folders = pcall(lockfile.get_workspace_folders)
+			vim.lsp.get_clients = original
+			assert.is_true(ok, folders)
+			assert.same({ vim.fn.getcwd(), folder }, folders)
 		end)
 	end)
 

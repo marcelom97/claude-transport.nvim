@@ -1,3 +1,5 @@
+local uri_util = require("claude-transport.uri")
+
 local M = {}
 
 ---Path to the lock file directory
@@ -300,8 +302,8 @@ function M.get_workspace_folders()
 		if client.config and client.config.workspace_folders then
 			for _, ws in ipairs(client.config.workspace_folders) do
 				local path = ws.uri
-				if path:sub(1, 7) == "file://" then
-					path = path:sub(8)
+				if vim.startswith(path, "file://") then
+					path = uri_util.to_fname(path)
 				end
 				if not seen[path] then
 					seen[path] = true
