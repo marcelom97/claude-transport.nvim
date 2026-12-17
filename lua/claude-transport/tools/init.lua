@@ -10,19 +10,49 @@ M.ERROR_CODES = {
 
 M.tools = {}
 
+---Names the user unregistered; defaults of that name stay away until registered again.
+---@type table<string, boolean>
+M.removed = {}
+
 function M.setup(server)
 	M.server = server
 end
 
+---Register the built-in tools. Runs on every start, so it leaves alone any tool
+---the user replaced or removed.
 function M.register_defaults()
-	M.register(require("claude-transport.tools.open_file"))
-	M.register(require("claude-transport.tools.get_current_selection"))
-	M.register(require("claude-transport.tools.get_open_editors"))
-	M.register(require("claude-transport.tools.get_latest_selection"))
-	M.register(require("claude-transport.tools.get_diagnostics"))
-	M.register(require("claude-transport.tools.get_workspace_folders"))
-	M.register(require("claude-transport.tools.check_document_dirty"))
-	M.register(require("claude-transport.tools.save_document"))
+	for _, file in ipairs({
+		"open_file",
+		"get_current_selection",
+		"get_open_editors",
+		"get_latest_selection",
+		"get_diagnostics",
+		"get_workspace_folders",
+		"check_document_dirty",
+		"save_document",
+	}) do
+		local tool = require("claude-transport.tools." .. file)
+		if not M.tools[tool.name] and not M.removed[tool.name] then
+			M.register(tool)
+		end
+	end
+end
+
+---An empty Lua table encodes as `[]`, which is not a valid `properties` value and
+---can make a client reject the whole tool list.
+local function with_object_properties(schema)
+	local result = {}
+	for key, value in pairs(schema) do
+		if type(value) == "table" then
+			if next(value) ~= nil then
+				value = with_object_properties(value)
+			elseif key == "properties" then
+				value = vim.empty_dict()
+			end
+		end
+		result[key] = value
+	end
+	return result
 end
 
 function M.get_tool_list()
@@ -32,7 +62,7 @@ function M.get_tool_list()
 			table.insert(tool_list, {
 				name = name,
 				description = tool_data.schema.description,
-				inputSchema = tool_data.schema.inputSchema,
+				inputSchema = with_object_properties(tool_data.schema.inputSchema or { type = "object" }),
 			})
 		end
 	end
@@ -50,7 +80,14 @@ function M.register(tool_module)
 	}
 end
 
+---@param name string
+---@param schema table|nil { description = string, inputSchema = table }; without it the tool is callable but not listed
+---@param handler fun(arguments: table): table Returns { content = { { type = "text", text = string } } }
 function M.register_tool(name, schema, handler)
+	assert(type(name) == "string" and name ~= "", "tool name must be a non-empty string")
+	assert(schema == nil or type(schema) == "table", "tool schema must be a table")
+	assert(type(handler) == "function", "tool handler must be a function")
+	M.removed[name] = nil
 	M.tools[name] = {
 		handler = handler,
 		schema = schema,
@@ -59,6 +96,7 @@ end
 
 function M.unregister_tool(name)
 	M.tools[name] = nil
+	M.removed[name] = true
 end
 
 ---Run a tool's asynchronous `prepare` step, if it has one, before its handler.
@@ -88,6 +126,18 @@ end
 function M.handle_invoke(client, params)
 	local tool_name = params.name
 	local input = params.arguments
+	if input == nil or input == vim.NIL then
+		input = {}
+	end
+	if type(tool_name) ~= "string" or type(input) ~= "table" then
+		return {
+			error = {
+				code = M.ERROR_CODES.INVALID_PARAMS,
+				message = "Invalid params",
+				data = "Expected { name: string, arguments?: object }",
+			},
+		}
+	end
 
 	if not M.tools[tool_name] then
 		return {
@@ -99,7 +149,7 @@ function M.handle_invoke(client, params)
 	end
 
 	local api = require("claude-transport.api")
-	api.emit("tool_call", client, tool_name, input)
+	api.emit("tool_call", { id = client.id }, tool_name, input)
 
 	local tool_data = M.tools[tool_name]
 	local pcall_results = { pcall(tool_data.handler, input) }
