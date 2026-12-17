@@ -64,6 +64,11 @@ describe("diagnostics after an outside edit", function()
 					end,
 				}
 			end,
+		}, {
+			-- Neovim 0.10 would hand back the stopped server of an earlier test.
+			reuse_client = function()
+				return false
+			end,
 		})
 		vim.wait(1000, function()
 			return #vim.lsp.get_clients({ bufnr = buf }) > 0
