@@ -84,7 +84,7 @@ to verify the Neovim version, lock file directory, and server status.
     transport.get_connections()    -- list of connected client info
 
     transport.broadcast(method, params)
-    transport.send(connection_id, method, params)
+    transport.send(connection_id, method, params)   -- returns (ok, err)
     transport.notify_at_mention(file, start_line, end_line)
     transport.send_at_mention(start_line, end_line) -- current buffer @-mention
 
@@ -92,9 +92,19 @@ to verify the Neovim version, lock file directory, and server status.
     transport.unregister_tool(name)
     transport.get_registered_tools()
 
-    transport.on("connect", function(conn) end)
-    transport.on("disconnect", function(conn) end)
+    transport.on("connect", function(conn) end)     -- authenticated, ready
+    transport.on("disconnect", function(conn) end)  -- also fired by stop()
     transport.on("message", function(conn, msg) end)
+    transport.on("tool_call", function(conn, name, arguments) end)
+    transport.off("connect", callback)
+<
+`conn.id` identifies the client. Listeners stay registered when the server
+restarts. So do custom tools: register a built-in tool's name to replace it, or
+unregister it to remove it.
+
+A tool's schema is `{ description = string, inputSchema = table }`. Its handler
+receives the arguments and returns >lua
+    { content = { { type = "text", text = "result" } } }
 <
 
 ==============================================================================

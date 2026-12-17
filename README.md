@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/marcelom97/claude-transport.nvim/actions/workflows/ci.yml/badge.svg)
 
-Headless WebSocket transport layer for [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code). Implements the [MCP protocol](https://modelcontextprotocol.io/) over WebSocket so Claude Code can interact with your Neovim instance — read buffers, track selections, run diagnostics, and more. Pure Lua API, no UI.
+Headless WebSocket transport layer for [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code). Implements the [MCP protocol](https://modelcontextprotocol.io/) over WebSocket so Claude Code can interact with your Neovim instance — read buffers, track selections, run diagnostics, and more. Pure Lua API, no UI: showing Claude's edits as diffs in Neovim is out of scope.
 
 ## Requirements
 
@@ -78,7 +78,7 @@ transport.get_connections()    -- list of connected client info
 
 -- Messaging
 transport.broadcast(method, params)           -- send to all clients
-transport.send(connection_id, method, params) -- send to specific client
+transport.send(connection_id, method, params) -- send to specific client, returns (ok, err)
 transport.notify_at_mention(file, start_line, end_line) -- 0-based inclusive bounds; omit for whole file
 transport.send_at_mention(start_line, end_line) -- current buffer's 1-based inclusive editor range
 
@@ -88,10 +88,31 @@ transport.unregister_tool(name)
 transport.get_registered_tools()
 
 -- Events
-transport.on("connect", function(conn) end)
-transport.on("disconnect", function(conn) end)
+transport.on("connect", function(conn) end)    -- client authenticated and ready for send()
+transport.on("disconnect", function(conn) end) -- also fired by stop()
 transport.on("message", function(conn, msg) end)
+transport.on("tool_call", function(conn, name, arguments) end)
+transport.off("connect", callback)
 ```
+
+`conn.id` identifies the client. Listeners stay registered when the server restarts.
+
+### Custom tools
+
+```lua
+transport.register_tool("countBuffers", {
+  description = "Count the open buffers",
+  inputSchema = { type = "object", properties = {} },
+}, function(arguments)
+  return { content = { { type = "text", text = tostring(#vim.api.nvim_list_bufs()) } } }
+end)
+```
+
+The handler runs synchronously. Register a built-in tool's name to replace it, or
+`unregister_tool` it to remove it; both survive a restart of the server.
+
+Claude Code decides which tools the model sees. As of 2.1.350, of the built-in tools
+that is only `getDiagnostics`.
 
 ## How It Works
 
