@@ -163,8 +163,6 @@ function M.stop()
 	M.state.port = nil
 	M.state.auth_token = nil
 
-	api.clear()
-
 	logger.info("init", "Claude transport stopped")
 	return true
 end
@@ -182,25 +180,13 @@ function M.get_connections()
 		return {}
 	end
 	local server_module = require("claude-transport.server.init")
-	local status = server_module.get_status()
-	return status.clients or {}
+	return vim.tbl_filter(function(client)
+		return client.handshake_complete
+	end, server_module.get_status().clients or {})
 end
 
 function M.is_connected()
-	if not M.state.server then
-		return false
-	end
-	local server_module = require("claude-transport.server.init")
-	local status = server_module.get_status()
-	if status.clients and #status.clients > 0 then
-		for _, info in ipairs(status.clients) do
-			if info.handshake_complete == true then
-				return true
-			end
-		end
-		return false
-	end
-	return status.client_count and status.client_count > 0
+	return #M.get_connections() > 0
 end
 
 function M.broadcast(method, params)
@@ -210,22 +196,14 @@ function M.broadcast(method, params)
 	return M.state.server.broadcast(method, params)
 end
 
+---Send a notification to one client.
+---@return boolean ok Whether the message was handed to a connected client
+---@return string? error
 function M.send(connection_id, method, params)
 	if not M.state.server then
-		return false
+		return false, "server not running"
 	end
-	local server_module = require("claude-transport.server.init")
-	local tcp = require("claude-transport.server.tcp")
-	if not server_module.state.server then
-		return false
-	end
-	local message = {
-		jsonrpc = "2.0",
-		method = method,
-		params = params or vim.empty_dict(),
-	}
-	tcp.send_to_client(server_module.state.server, connection_id, vim.json.encode(message))
-	return true
+	return M.state.server.send({ id = connection_id }, method, params)
 end
 
 ---Send a wire-format mention; omit line bounds to mention the whole file.
@@ -276,8 +254,14 @@ function M.get_registered_tools()
 	return tools.get_tool_list()
 end
 
+---Listen to an event. Listeners stay registered across stop() and start().
 function M.on(event, callback)
 	api.on(event, callback)
+end
+
+---Remove a listener added with on().
+function M.off(event, callback)
+	api.off(event, callback)
 end
 
 return M

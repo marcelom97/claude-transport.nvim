@@ -49,4 +49,41 @@ describe("tcp server", function()
 
 		assert.is_true(got_eof)
 	end)
+
+	it("closes an unresponsive client with a code that is legal on the wire", function()
+		local frame = require("claude-transport.server.frame")
+		local writes = {}
+		local handle = {
+			write = function(_, data)
+				writes[#writes + 1] = data
+			end,
+			is_closing = function()
+				return false
+			end,
+			close = function() end,
+		}
+		local client = require("claude-transport.server.client").create_client(handle)
+		client.handshake_complete = true
+		client.state = "connected"
+		client.last_pong = vim.loop.now() - 60000
+		local reported
+		local server = {
+			clients = { [client.id] = client },
+			on_disconnect = function(_, code)
+				reported = code
+			end,
+		}
+		local timer = tcp.start_ping_timer(server, 50)
+		vim.wait(1000, function()
+			return reported ~= nil
+		end, 5)
+		timer:stop()
+		timer:close()
+
+		-- 1006 means "no close frame"; it is for local reporting only (RFC 6455 7.4.1).
+		assert.equals(1006, reported)
+		local close = frame.parse_frame(writes[#writes])
+		assert.equals(frame.OPCODE.CLOSE, close.opcode)
+		assert.equals(1011, close.payload:byte(1) * 256 + close.payload:byte(2))
+	end)
 end)

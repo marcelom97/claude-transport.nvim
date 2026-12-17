@@ -119,8 +119,18 @@ end
 
 function M._handle_request(client, request)
 	local method = request.method
-	local params = request.params or {}
+	local params = request.params
 	local id = request.id
+	if params == nil or params == vim.NIL then
+		params = {}
+	elseif type(params) ~= "table" then
+		M.send_response(client, id, nil, {
+			code = -32602,
+			message = "Invalid params",
+			data = "params must be an object",
+		})
+		return
+	end
 
 	local handler = M.state.handlers[method]
 	if not handler then
@@ -173,12 +183,7 @@ function M.register_handlers()
 				or MCP_PROTOCOL_VERSION
 			return {
 				protocolVersion = protocol_version,
-				capabilities = {
-					logging = vim.empty_dict(),
-					prompts = { listChanged = true },
-					resources = { subscribe = true, listChanged = true },
-					tools = { listChanged = true },
-				},
+				capabilities = { tools = vim.empty_dict() },
 				serverInfo = {
 					name = "claude-transport-neovim",
 					version = PLUGIN_VERSION,
@@ -186,6 +191,9 @@ function M.register_handlers()
 			}
 		end,
 		["notifications/initialized"] = function(client, params) end,
+		["ping"] = function(client, params)
+			return vim.empty_dict()
+		end,
 		["prompts/list"] = function(client, params)
 			return { prompts = {} }
 		end,
@@ -212,15 +220,14 @@ end
 
 function M.send(client, method, params)
 	if not M.state.server then
-		return false
+		return false, "server not running"
 	end
 	local message = {
 		jsonrpc = "2.0",
 		method = method,
 		params = params or vim.empty_dict(),
 	}
-	tcp_server.send_to_client(M.state.server, client.id, vim.json.encode(message))
-	return true
+	return tcp_server.send_to_client(M.state.server, client.id, vim.json.encode(message))
 end
 
 function M.send_response(client, id, result, error_data)

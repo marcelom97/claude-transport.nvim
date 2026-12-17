@@ -25,7 +25,8 @@ function M.emit(event, ...)
 	if not listeners[event] then
 		return
 	end
-	for _, callback in ipairs(listeners[event]) do
+	-- Iterate over a copy: a listener may remove itself.
+	for _, callback in ipairs({ unpack(listeners[event]) }) do
 		local ok, err = pcall(callback, ...)
 		if not ok then
 			local logger = require("claude-transport.logger")

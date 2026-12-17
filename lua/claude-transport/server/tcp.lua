@@ -129,10 +129,8 @@ function M._handle_new_connection(server)
 		end, function(cl, error_msg)
 			server.on_error("Client " .. cl.id .. " error: " .. error_msg)
 			M._disconnect_client(server, cl, 1006, error_msg)
-		end, server.auth_token)
+		end, server.auth_token, server.on_connect)
 	end)
-
-	server.on_connect(client)
 end
 
 function M._disconnect_client(server, client, code, reason)
@@ -140,7 +138,10 @@ function M._disconnect_client(server, client, code, reason)
 		return
 	end
 
-	server.on_disconnect(client, code, reason)
+	-- A connection that never got through the handshake was never announced.
+	if client.handshake_complete then
+		server.on_disconnect(client, code, reason)
+	end
 	server.clients[client.id] = nil
 
 	if client.handshake_timer then
@@ -158,15 +159,17 @@ function M._disconnect_client(server, client, code, reason)
 	end
 end
 
+---@return boolean ok
+---@return string? error
 function M.send_to_client(server, client_id, message, callback)
 	local client = server.clients[client_id]
 	if not client then
 		if callback then
 			callback("Client not found: " .. client_id)
 		end
-		return
+		return false, "Client not found: " .. tostring(client_id)
 	end
-	client_manager.send_message(client, message, callback)
+	return client_manager.send_message(client, message, callback)
 end
 
 function M.broadcast(server, message)
@@ -201,8 +204,8 @@ end
 function M.stop_server(server)
 	for _, client in pairs(server.clients) do
 		client_manager.close_client(client, 1001, "Server shutting down")
+		M._disconnect_client(server, client, 1001, "Server shutting down")
 	end
-	server.clients = {}
 
 	if server.server and not server.server:is_closing() then
 		server.server:close()
@@ -236,7 +239,8 @@ function M.start_ping_timer(server, interval)
 				if client_manager.is_client_alive(client, interval * 2) then
 					client_manager.send_ping(client, "ping")
 				else
-					client_manager.close_client(client, 1006, "Connection timeout")
+					-- 1006 is reserved for local reporting and must not be sent.
+					client_manager.close_client(client, 1011, "Connection timeout")
 					M._disconnect_client(server, client, 1006, "Connection timeout")
 				end
 			end

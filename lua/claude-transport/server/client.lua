@@ -89,13 +89,16 @@ local function handle_control_frame(parsed_frame, client, on_close)
 end
 
 ---Process incoming data for a client
+---On an error, close_client() must run before on_error(): on_error disconnects the
+---client, and closing the handle first would lose the close frame.
 ---@param client WebSocketClient The client object
 ---@param data string The incoming data
 ---@param on_message function Callback for complete messages: function(client, message_text)
 ---@param on_close function Callback for client close: function(client, code, reason)
 ---@param on_error function Callback for errors: function(client, error_msg)
 ---@param auth_token string|nil Expected authentication token for validation
-function M.process_data(client, data, on_message, on_close, on_error, auth_token)
+---@param on_open function|nil Callback for a completed handshake: function(client)
+function M.process_data(client, data, on_message, on_close, on_error, auth_token, on_open)
 	client.buffer = client.buffer .. data
 
 	if not client.handshake_complete then
@@ -107,8 +110,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 		end
 		if #client.buffer > M.MAX_HANDSHAKE_BYTES then
 			client.buffer = ""
-			on_error(client, "Handshake request exceeds " .. M.MAX_HANDSHAKE_BYTES .. " bytes")
 			M.close_client(client, 1009, "handshake request too large")
+			on_error(client, "Handshake request exceeds " .. M.MAX_HANDSHAKE_BYTES .. " bytes")
 			return
 		end
 		local complete, request, remaining = handshake.extract_http_request(client.buffer)
@@ -138,9 +141,12 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 					client.handshake_complete = true
 					client.state = "connected"
 					logger.debug("client", "WebSocket connection established for client:", client.id)
+					if on_open then
+						on_open(client)
+					end
 
 					if #client.buffer > 0 then
-						M.process_data(client, "", on_message, on_close, on_error, auth_token)
+						M.process_data(client, "", on_message, on_close, on_error, auth_token, on_open)
 					end
 				else
 					client.state = "closing"
@@ -149,6 +155,7 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 						if not client.tcp_handle:is_closing() then
 							client.tcp_handle:close()
 						end
+						on_close(client, 1006, "Handshake rejected")
 					end)
 				end
 			end)
@@ -171,8 +178,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 			if parse_err then
 				-- Malformed frame: closing beats stalling on an unparseable buffer.
 				commit()
-				on_error(client, "Protocol error: " .. parse_err)
 				M.close_client(client, 1002, parse_err)
+				on_error(client, "Protocol error: " .. parse_err)
 				return
 			end
 			break -- Incomplete frame: wait for more data.
@@ -181,8 +188,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 		-- RFC 6455 §5.1: every client-to-server frame must be masked.
 		if not parsed_frame.masked then
 			commit()
-			on_error(client, "Protocol error: client frame not masked")
 			M.close_client(client, 1002, "client frame must be masked")
+			on_error(client, "Protocol error: client frame not masked")
 			return
 		end
 
@@ -192,8 +199,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 		if opcode == frame.OPCODE.TEXT or opcode == frame.OPCODE.BINARY then
 			if client.fragment then
 				commit()
-				on_error(client, "Protocol error: new data frame during a fragmented message")
 				M.close_client(client, 1002, "interleaved data frame")
+				on_error(client, "Protocol error: new data frame during a fragmented message")
 				return
 			end
 			if parsed_frame.fin then
@@ -203,8 +210,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 				-- frame.lua's per-frame cap happens to match MAX_MESSAGE_BYTES.
 				if #parsed_frame.payload > M.MAX_MESSAGE_BYTES then
 					commit()
-					on_error(client, "Protocol error: fragmented message exceeds size cap")
 					M.close_client(client, 1009, "message too big")
+					on_error(client, "Protocol error: fragmented message exceeds size cap")
 					return
 				end
 				client.fragment = { opcode = opcode, parts = { parsed_frame.payload }, size = #parsed_frame.payload }
@@ -212,8 +219,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 		elseif opcode == frame.OPCODE.CONTINUATION then
 			if not client.fragment then
 				commit()
-				on_error(client, "Protocol error: continuation frame with no message in progress")
 				M.close_client(client, 1002, "unexpected continuation frame")
+				on_error(client, "Protocol error: continuation frame with no message in progress")
 				return
 			end
 			client.fragment.parts[#client.fragment.parts + 1] = parsed_frame.payload
@@ -221,8 +228,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 			if client.fragment.size > M.MAX_MESSAGE_BYTES then
 				client.fragment = nil
 				commit()
-				on_error(client, "Protocol error: fragmented message exceeds size cap")
 				M.close_client(client, 1009, "message too big")
+				on_error(client, "Protocol error: fragmented message exceeds size cap")
 				return
 			end
 			if parsed_frame.fin then
@@ -231,8 +238,8 @@ function M.process_data(client, data, on_message, on_close, on_error, auth_token
 				client.fragment = nil
 				if is_text and not utils.is_valid_utf8(message) then
 					commit()
-					on_error(client, "Protocol error: invalid UTF-8 in fragmented text message")
 					M.close_client(client, 1002, "invalid UTF-8")
+					on_error(client, "Protocol error: invalid UTF-8 in fragmented text message")
 					return
 				end
 				handle_data_frame({ opcode = parsed_frame.opcode, payload = message }, client, on_message)
@@ -249,12 +256,14 @@ end
 ---@param client WebSocketClient The client object
 ---@param message string The message to send
 ---@param callback function? Optional callback: function(err)
+---@return boolean ok Whether the message was queued for writing
+---@return string? error
 function M.send_message(client, message, callback)
 	if client.state ~= "connected" then
 		if callback then
 			callback("Client not connected")
 		end
-		return
+		return false, "Client not connected"
 	end
 
 	-- Backpressure: libuv buffers writes without bound; a stalled client would
@@ -264,11 +273,12 @@ function M.send_message(client, message, callback)
 		if callback then
 			callback("Client write queue full")
 		end
-		return
+		return false, "Client write queue full"
 	end
 
 	local text_frame = frame.create_text_frame(message)
 	handle:write(text_frame, callback)
+	return true
 end
 
 ---Send a ping to a client
