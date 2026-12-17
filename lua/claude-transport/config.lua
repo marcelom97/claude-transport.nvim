@@ -9,6 +9,20 @@ M.defaults = {
 	register_default_tools = true,
 }
 
+---Names in a user's config that are not options, such as typos.
+---@param user_config table
+---@return string[]
+function M.unknown_options(user_config)
+	local unknown = {}
+	for key in pairs(user_config) do
+		if M.defaults[key] == nil then
+			unknown[#unknown + 1] = tostring(key)
+		end
+	end
+	table.sort(unknown)
+	return unknown
+end
+
 function M.validate(config)
 	assert(
 		type(config.port_range) == "table"

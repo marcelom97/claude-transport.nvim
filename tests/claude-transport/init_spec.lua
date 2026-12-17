@@ -8,6 +8,34 @@ describe("send_at_mention", function()
 	end)
 end)
 
+describe("setup", function()
+	local function warnings_from(opts)
+		local original, seen = vim.notify, {}
+		vim.notify = function(message, level)
+			seen[#seen + 1] = { message = message, level = level }
+		end
+		local ok, err = pcall(transport.setup, opts)
+		vim.notify = original
+		assert.is_true(ok, err)
+		return seen
+	end
+
+	it("warns once about options it does not know", function()
+		local seen = warnings_from({ autostart = true, log_level = "error", pingInterval = 5 })
+		assert.equals(1, #seen)
+		assert.equals(vim.log.levels.WARN, seen[1].level)
+		assert.matches("autostart, pingInterval", seen[1].message, 1, true)
+		assert.matches("auto_start", seen[1].message, 1, true) -- lists the valid names
+	end)
+
+	it("stays silent for valid options", function()
+		assert.same({}, warnings_from(vim.deepcopy(require("claude-transport.config").defaults)))
+		assert.same({}, warnings_from({ port_range = { 20000, 30000 } }))
+		assert.same({}, warnings_from(nil))
+		assert.same({}, warnings_from({}))
+	end)
+end)
+
 describe("lifecycle", function()
 	local lockfile = require("claude-transport.lockfile")
 	local tmp

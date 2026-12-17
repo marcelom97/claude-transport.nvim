@@ -19,6 +19,20 @@ function M.setup(opts)
 
 	logger.setup(M.state.config)
 
+	local unknown = config.unknown_options(opts)
+	if #unknown > 0 then
+		local valid = vim.tbl_keys(config.defaults)
+		table.sort(valid)
+		vim.notify(
+			string.format(
+				"Claude transport: ignoring unknown option(s): %s. Valid options: %s",
+				table.concat(unknown, ", "),
+				table.concat(valid, ", ")
+			),
+			vim.log.levels.WARN
+		)
+	end
+
 	vim.api.nvim_create_user_command("ClaudeTransportStart", function()
 		local ok, err = M.start()
 		if not ok then
