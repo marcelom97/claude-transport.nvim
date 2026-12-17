@@ -46,6 +46,7 @@ function M.register(tool_module)
 	M.tools[tool_module.name] = {
 		handler = tool_module.handler,
 		schema = tool_module.schema,
+		prepare = tool_module.prepare,
 	}
 end
 
@@ -58,6 +59,30 @@ end
 
 function M.unregister_tool(name)
 	M.tools[name] = nil
+end
+
+---Run a tool's asynchronous `prepare` step, if it has one, before its handler.
+---@param params table The tools/call params
+---@param done fun() Called exactly once, possibly before this returns
+function M.prepare(params, done)
+	local tool = M.tools[params.name]
+	if not tool or not tool.prepare then
+		return done()
+	end
+
+	local called = false
+	local function finish()
+		if not called then
+			called = true
+			done()
+		end
+	end
+	local ok, err = pcall(tool.prepare, finish)
+	if not ok then
+		-- The handler can still answer with what is there.
+		require("claude-transport.logger").warn("tools", params.name .. " prepare failed: " .. tostring(err))
+		finish()
+	end
 end
 
 function M.handle_invoke(client, params)

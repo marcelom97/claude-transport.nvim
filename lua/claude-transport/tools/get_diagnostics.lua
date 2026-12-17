@@ -97,5 +97,6 @@ end
 return {
 	name = "getDiagnostics",
 	schema = schema,
+	prepare = require("claude-transport.refresh").run,
 	handler = handler,
 }

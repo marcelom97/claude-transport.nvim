@@ -54,7 +54,7 @@ These tools are registered by default and exposed to Claude Code via the MCP pro
 |------|-------------|
 | `checkDocumentDirty` | Check if a buffer has unsaved changes |
 | `getWorkspaceFolders` | Get workspace folders (CWD + LSP workspace folders) |
-| `getDiagnostics` | Get LSP diagnostics for a file |
+| `getDiagnostics` | Get diagnostics for one or all open files. Reloads files changed on disk first (never ones with unsaved changes) and waits up to 1.5 s for language servers |
 | `getOpenEditors` | List currently open buffers |
 | `getCurrentSelection` | Get the current visual selection or cursor position |
 | `getLatestSelection` | Get the most recent selection (persists after leaving visual mode) |

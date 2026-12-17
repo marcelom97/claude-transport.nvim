@@ -104,7 +104,9 @@ Registered by default and exposed to Claude Code:
 
   checkDocumentDirty    Check if a buffer has unsaved changes
   getWorkspaceFolders   Workspace folders (CWD + LSP workspace folders)
-  getDiagnostics        LSP diagnostics for a file
+  getDiagnostics        Diagnostics for one or all open files. Reloads files
+                        changed on disk first (never ones with unsaved
+                        changes) and waits up to 1.5 s for language servers
   getOpenEditors        List currently open buffers
   getCurrentSelection   Current visual selection or cursor position
   getLatestSelection    Most recent selection (persists after visual mode)

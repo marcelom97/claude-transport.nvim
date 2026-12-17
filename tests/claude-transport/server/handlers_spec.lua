@@ -40,3 +40,46 @@ describe("_handle_message", function()
 		assert.equals(-32600, sent.error_data.code)
 	end)
 end)
+
+describe("tools/call with a prepare step", function()
+	local tools = require("claude-transport.tools.init")
+	require("claude-transport.logger")
+
+	local function call(prepare)
+		local sent = {}
+		local orig = server.send_response
+		server.send_response = function(_, _, result)
+			sent[#sent + 1] = result
+		end
+		server.register_handlers()
+		tools.register({
+			name = "prepared",
+			prepare = prepare,
+			handler = function()
+				return { content = {} }
+			end,
+		})
+		local ok, err = pcall(server._handle_request, { id = "c" }, {
+			id = 1,
+			method = "tools/call",
+			params = { name = "prepared", arguments = {} },
+		})
+		server.send_response = orig
+		tools.unregister_tool("prepared")
+		assert.is_true(ok, err)
+		return sent
+	end
+
+	it("still answers when prepare fails", function()
+		assert.equals(1, #call(function()
+			error("boom")
+		end))
+	end)
+
+	it("answers once when prepare finishes and then fails", function()
+		assert.equals(1, #call(function(done)
+			done()
+			error("boom")
+		end))
+	end)
+end)

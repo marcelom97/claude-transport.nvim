@@ -132,19 +132,27 @@ function M._handle_request(client, request)
 		return
 	end
 
-	local success, result, error_data = pcall(handler, client, params)
-	if success then
-		if error_data then
-			M.send_response(client, id, nil, error_data)
+	local function respond()
+		local success, result, error_data = pcall(handler, client, params)
+		if success then
+			if error_data then
+				M.send_response(client, id, nil, error_data)
+			else
+				M.send_response(client, id, result, nil)
+			end
 		else
-			M.send_response(client, id, result, nil)
+			M.send_response(client, id, nil, {
+				code = -32603,
+				message = "Internal error",
+				data = tostring(result),
+			})
 		end
+	end
+
+	if method == "tools/call" then
+		tools.prepare(params, respond)
 	else
-		M.send_response(client, id, nil, {
-			code = -32603,
-			message = "Internal error",
-			data = tostring(result),
-		})
+		respond()
 	end
 end
 

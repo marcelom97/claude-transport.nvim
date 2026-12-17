@@ -127,6 +127,7 @@ function M.start()
 			end
 		end,
 	})
+	require("claude-transport.refresh").enable(group)
 	vim.api.nvim_create_autocmd("VimLeavePre", {
 		group = group,
 		callback = function()
