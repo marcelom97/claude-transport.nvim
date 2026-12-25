@@ -5,30 +5,23 @@ local M = {}
 local MAX_PORT_ATTEMPTS = 50
 local DEFAULT_HANDSHAKE_TIMEOUT_MS = 10000
 
--- Unseeded, LuaJIT's math.random yields the same port sequence in every
--- Neovim instance, so concurrent instances all race for the same ports.
-local rng_seeded = false
-local function seed_rng()
-	if rng_seeded then
-		return
+---Ports to try, in order. The order depends only on the working directory: when
+---Neovim goes away, Claude Code retries the port it was connected to for some
+---seconds, so a Neovim reopened in the same place has to come back on that port.
+---@param min_port number
+---@param max_port number
+---@return number[]
+local function candidate_ports(min_port, max_port)
+	local count = max_port - min_port + 1
+	local offset = tonumber(vim.fn.sha256(vim.fn.getcwd()):sub(1, 8), 16) % count
+	local ports = {}
+	for i = 0, math.min(count, MAX_PORT_ATTEMPTS) - 1 do
+		ports[#ports + 1] = min_port + (offset + i) % count
 	end
-	rng_seeded = true
-	local seed
-	local ok, bytes = pcall(vim.loop.random, 4)
-	if ok and type(bytes) == "string" and #bytes == 4 then
-		seed = 0
-		for i = 1, 4 do
-			seed = seed * 256 + bytes:byte(i)
-		end
-	else
-		seed = (vim.loop.hrtime() + vim.fn.getpid()) % 2147483647
-	end
-	math.randomseed(seed)
+	return ports
 end
 
 function M.create_server(config, callbacks, auth_token)
-	seed_rng()
-
 	local min_port, max_port = config.port_range.min, config.port_range.max
 	if min_port > max_port then
 		return nil, "Invalid port range " .. min_port .. "-" .. max_port
@@ -49,8 +42,7 @@ function M.create_server(config, callbacks, auth_token)
 	-- Bind AND listen on the real handle before accepting a port: a separate
 	-- test-bind is racy, and SO_REUSEADDR lets bind() succeed against a port
 	-- another process is already listening on (listen() then fails EADDRINUSE).
-	for _ = 1, MAX_PORT_ATTEMPTS do
-		local port = math.random(min_port, max_port)
+	for _, port in ipairs(candidate_ports(min_port, max_port)) do
 		local tcp_server = vim.loop.new_tcp()
 		if not tcp_server then
 			return nil, "Failed to create TCP server"

@@ -24,7 +24,7 @@ Headless WebSocket transport layer for [Claude Code CLI](https://docs.anthropic.
 ```lua
 require("claude-transport").setup({
   auto_start = false,             -- start server on setup (default: false)
-  port_range = { min = 10000, max = 65535 }, -- random port range
+  port_range = { min = 10000, max = 65535 }, -- ports to choose from
   log_level = "info",             -- trace | debug | info | warn | error
   ping_interval = 30000,          -- WebSocket ping interval in ms
   handshake_timeout_ms = 10000,   -- drop connections that never complete a handshake
@@ -116,7 +116,7 @@ that is only `getDiagnostics`.
 
 ## How It Works
 
-1. On start, the plugin binds a TCP server to a random localhost port
+1. On start, the plugin binds a TCP server to a localhost port derived from the working directory
 2. A lock file is written to `~/.claude/ide/<port>.lock` with an auth token
 3. Claude Code CLI discovers the lock file and connects via WebSocket
 4. Communication uses JSON-RPC 2.0 over the MCP protocol (version `2024-11-05`)
@@ -124,6 +124,10 @@ that is only `getDiagnostics`.
 
 To connect a Claude Code session running in a separate terminal, run `/ide` inside
 that session and pick the Neovim instance.
+
+When Neovim is closed, Claude Code retries the same port for about 15 seconds. Reopen
+Neovim in the same directory within that time and the session reconnects by itself;
+after that, run `/ide` in the session.
 
 Stale lock files from crashed Neovim instances are pruned automatically on start.
 

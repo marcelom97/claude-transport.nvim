@@ -33,7 +33,7 @@ It is a pure Lua API with no UI.
 >lua
     require("claude-transport").setup({
       auto_start = false,                       -- start server on setup
-      port_range = { min = 10000, max = 65535 },-- random port range
+      port_range = { min = 10000, max = 65535 },-- ports to choose from
       log_level = "info",                       -- trace|debug|info|warn|error
       ping_interval = 30000,                    -- WebSocket ping interval (ms)
       handshake_timeout_ms = 10000,             -- drop silent connections (ms)
@@ -126,12 +126,17 @@ Registered by default and exposed to Claude Code:
 ==============================================================================
 8. HOW IT WORKS                                 *claude-transport-how-it-works*
 
-  1. On start, the plugin binds a TCP server to a random localhost port.
+  1. On start, the plugin binds a TCP server to a localhost port derived from
+     the working directory.
   2. A lock file is written to `~/.claude/ide/<port>.lock` with an auth token.
   3. The Claude Code CLI discovers the lock file and connects via WebSocket.
      Run `/ide` in an external session to pick this Neovim instance.
   4. Communication uses JSON-RPC 2.0 over MCP (protocol `2024-11-05`).
   5. Selection autocmds keep Claude aware of your cursor/visual selection.
+
+When Neovim is closed, Claude Code retries the same port for about 15 seconds.
+Reopen Neovim in the same directory within that time and the session reconnects
+by itself; after that, run `/ide` in the session.
 
 Stale lock files from crashed Neovim instances are pruned on start.
 

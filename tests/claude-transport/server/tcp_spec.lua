@@ -86,4 +86,61 @@ describe("tcp server", function()
 		assert.equals(frame.OPCODE.CLOSE, close.opcode)
 		assert.equals(1011, close.payload:byte(1) * 256 + close.payload:byte(2))
 	end)
+
+	describe("port selection", function()
+		local original, tmp, servers
+
+		before_each(function()
+			original = vim.fn.getcwd()
+			tmp = vim.fn.tempname()
+			vim.fn.mkdir(tmp .. "/a", "p")
+			vim.fn.mkdir(tmp .. "/b", "p")
+			servers = {}
+		end)
+
+		after_each(function()
+			for _, server in ipairs(servers) do
+				tcp.stop_server(server)
+			end
+			vim.cmd("cd " .. vim.fn.fnameescape(original))
+			vim.fn.delete(tmp, "rf")
+		end)
+
+		local function start_in(dir, range)
+			vim.cmd("cd " .. vim.fn.fnameescape(tmp .. "/" .. dir))
+			local server, err = tcp.create_server({ port_range = range or { min = 10000, max = 65535 } }, {}, TOKEN)
+			assert.is_not_nil(server, err)
+			servers[#servers + 1] = server
+			return server
+		end
+
+		-- Claude Code only retries the port it was connected to.
+		it("reuses the port when restarted in the same directory", function()
+			local first = start_in("a")
+			tcp.stop_server(first)
+			assert.equals(first.port, start_in("a").port)
+		end)
+
+		it("gives a second instance in the same directory its own stable port", function()
+			local first = start_in("a")
+			local second = start_in("a")
+			assert.is_not.equal(first.port, second.port)
+			tcp.stop_server(second)
+			assert.equals(second.port, start_in("a").port)
+		end)
+
+		it("uses different ports for different directories", function()
+			assert.is_not.equal(start_in("a").port, start_in("b").port)
+		end)
+
+		it("tries every port of a small range", function()
+			local range = { min = 21001, max = 21003 }
+			local ports = {}
+			for i = 1, 3 do
+				ports[i] = start_in("a", range).port
+			end
+			table.sort(ports)
+			assert.same({ 21001, 21002, 21003 }, ports)
+		end)
+	end)
 end)
